@@ -1,0 +1,48 @@
+# Build the Terminus demo on a GitHub-hosted macOS runner and hand back an
+# ad-hoc IPA. The artifact is NOT directly installable: re-sign it on Windows
+# with Sideloadly or AltStore using any free Apple ID.
+#
+# Pushed to the windowsbitlocker fork of Revealer-team/Terminus.
+# Triggered by workflow_dispatch or on push to main.
+
+name: Build demo IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: xcodebuild -version
+
+      - name: Build Demo.app (ad-hoc)
+        run: |
+          xcodebuild -project demo/Demo.xcodeproj -scheme Demo \
+            -configuration Release \
+            -derivedDataPath build/derived \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO \
+            build
+
+      - name: Package IPA
+        run: |
+          APP="$(find build/derived -name 'Demo.app' -type d | head -1)"
+          if [ -z "$APP" ]; then echo "Demo.app not found"; exit 1; fi
+          mkdir -p build/Payload
+          cp -R "$APP" build/Payload/
+          /usr/bin/ditto -c -k --keepParent build/Payload build/demo-adhoc.ipa
+          ls -lh build/demo-adhoc.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: demo-adhoc
+          path: build/demo-adhoc.ipa
+          if-no-files-found: error
