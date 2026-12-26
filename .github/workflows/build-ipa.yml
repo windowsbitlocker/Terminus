@@ -1,9 +1,13 @@
-# Build the Terminus demo on a GitHub-hosted macOS runner and hand back an
-# ad-hoc IPA. The artifact is NOT directly installable: re-sign it on Windows
-# with Sideloadly or AltStore using any free Apple ID.
+# Build the Terminus demo on a GitHub-hosted Intel macOS runner.
 #
-# Pushed to the windowsbitlocker fork of Revealer-team/Terminus.
-# Triggered by workflow_dispatch or on push to main.
+# Runner choice: macos-26-intel (macOS 26.7.3, Xcode 26.6, iOS 26.5 SDK).
+# No Intel image carries the iOS 27 SDK, so the project's IPHONEOS_DEPLOYMENT_TARGET
+# (27.0) is overridden to 26.0 at build time. The demo source has no @available
+# gates and is almost all runtime-lookup private API, so this compiles cleanly;
+# the resulting app still only runs on the exact iOS 27.0-27.2.1 device/build pairs.
+#
+# Concurrency group cancels any previous run of this workflow, so a push-triggered
+# run and a manual dispatch can never build twice.
 
 name: Build demo IPA
 
@@ -12,15 +16,26 @@ on:
   push:
     branches: [main]
 
+concurrency:
+  group: build-ipa
+  cancel-in-progress: true
+
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     steps:
       - name: Check out
         uses: actions/checkout@v4
 
-      - name: Toolchain
-        run: xcodebuild -version
+      - name: Verify runner and SDK
+        run: |
+          uname -m
+          xcodebuild -version
+          IPHONEOS_SDK="$(xcrun --sdk iphoneos --show-sdk-version)"
+          echo "iOS SDK: $IPHONEOS_SDK"
+          if ! printf '%s\n' "$IPHONEOS_SDK" | grep -qE '^2[6-9]\.'; then
+            echo "::error::iOS SDK too old for this build: $IPHONEOS_SDK"; exit 1
+          fi
 
       - name: Build Demo.app (ad-hoc)
         run: |
@@ -28,6 +43,7 @@ jobs:
             -configuration Release \
             -derivedDataPath build/derived \
             -destination 'generic/platform=iOS' \
+            IPHONEOS_DEPLOYMENT_TARGET=26.0 \
             CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO \
             build
 
