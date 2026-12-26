@@ -114,10 +114,18 @@ static const NSUInteger kMaxWriteValueLowOffsets[3] = {
     0x6aa8, 0x5cc8, 0x4ca0,
 };
 
-_Static_assert(sizeof(vm_statistics64_data_t) == 0x1a0,
-               "24B156 HOST_VM_INFO64 layout changed");
-_Static_assert(HOST_VM_INFO64_COUNT == 0x68,
-               "24B156 HOST_VM_INFO64 count changed");
+// Xcode 26.5 still ships the pre-27.0 HOST_VM_INFO64 layout.  The 27.0
+// kernel, including the 24A446 build, returns 0x68 words / 0x1a0 bytes.
+// Keep the kernel ABI fixed here and use a local buffer type so the app can
+// be built with the older SDK against the newer device.
+#define TERMINUS_HOST_VM_INFO64_COUNT 0x68
+typedef struct {
+    uint32_t words[TERMINUS_HOST_VM_INFO64_COUNT];
+} TerminusVMStatistics64;
+_Static_assert(sizeof(TerminusVMStatistics64) == 0x1a0,
+               "local HOST_VM_INFO64 layout must be 0x1a0");
+_Static_assert(TERMINUS_HOST_VM_INFO64_COUNT == 0x68,
+               "local HOST_VM_INFO64 count must be 0x68");
 _Static_assert(HOST_EXTMOD_INFO64_COUNT == 0x0c,
                "HOST_EXTMOD_INFO64 count changed");
 
@@ -373,7 +381,7 @@ static NSData *HostVMInfo64Copy(NSUInteger calls,
                                 kern_return_t *lastReturn,
                                 mach_msg_type_number_t *lastCount) {
     if (calls == 0) calls = 1;
-    vm_statistics64_data_t stats = {0};
+    TerminusVMStatistics64 stats = {0};
     kern_return_t kr = KERN_FAILURE;
     mach_msg_type_number_t count = 0;
     for (NSUInteger i = 0; i < calls; ++i) {
